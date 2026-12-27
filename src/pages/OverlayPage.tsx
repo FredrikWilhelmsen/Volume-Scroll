@@ -12,6 +12,7 @@ import Slider from "../components/Slider";
 import ToggleSlider from "../components/ToggleSlider";
 import ColorPicker from "../components/ColorPicker";
 import NamedDropdown from "../components/NamedDropdown";
+import { getDropdownMenuProps } from "../components/dropdownMenuStyles";
 import Button from "@mui/material/Button";
 
 interface OverlayPageInterface {
@@ -179,40 +180,9 @@ const OverlayPage: React.FC<OverlayPageInterface> = ({
         };
     };
 
-    const menuPropsSettings = {
-        disableScrollLock: true,
-        anchorOrigin: {
-            vertical: "bottom" as const,
-            horizontal: "left" as const,
-        },
-        transformOrigin: {
-            vertical: "top" as const,
-            horizontal: "left" as const,
-        },
-        PaperProps: {
-            sx: {
-                bgcolor: "white",
-                boxShadow: "0px 4px 12px rgba(0,0,0,0.15)",
-                marginTop: "4px",
-                "& .MuiMenuItem-root": {
-                    fontSize: "0.85rem",
-                    padding: "6px 16px",
-                    color: "black",
-                    "&:hover": {
-                        bgcolor: "rgba(25, 118, 210, 0.12) !important",
-                    },
-                    "&.Mui-selected": {
-                        bgcolor: "rgba(25, 118, 210, 0.2) !important",
-                        color: "#1976d2",
-                        fontWeight: 500,
-                        "&:hover": {
-                            bgcolor: "rgba(25, 118, 210, 0.28) !important",
-                        },
-                    },
-                },
-            },
-        },
-    };
+    const menuPropsSettings = getDropdownMenuProps(
+        isOverridden("overlayPosition") ? "#FCB900" : "#1976d2",
+    );
 
     return (
         <div>

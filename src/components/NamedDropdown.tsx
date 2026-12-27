@@ -6,6 +6,7 @@ import Select, { SelectChangeEvent } from "@mui/material/Select";
 import MenuItem from "@mui/material/MenuItem";
 import { Settings } from "../types";
 import ResetButton from "./ResetButton";
+import { getDropdownMenuProps } from "./dropdownMenuStyles";
 
 interface DropdownItem {
     value: string;
@@ -72,40 +73,7 @@ const NamedDropdown: React.FC<NamedDropdownProps> = ({
         boxShadow: "none",
     };
 
-    const menuPropsSettings = {
-        disableScrollLock: true,
-        anchorOrigin: {
-            vertical: "bottom" as const,
-            horizontal: "left" as const,
-        },
-        transformOrigin: {
-            vertical: "top" as const,
-            horizontal: "left" as const,
-        },
-        PaperProps: {
-            sx: {
-                bgcolor: "white",
-                boxShadow: "0px 4px 12px rgba(0,0,0,0.15)",
-                marginTop: "4px",
-                "& .MuiMenuItem-root": {
-                    fontSize: "0.85rem",
-                    padding: "6px 16px",
-                    color: "black",
-                    "&:hover": {
-                        bgcolor: "rgba(25, 118, 210, 0.12) !important",
-                    },
-                    "&.Mui-selected": {
-                        bgcolor: "rgba(25, 118, 210, 0.2) !important",
-                        color: "#1976d2",
-                        fontWeight: 500,
-                        "&:hover": {
-                            bgcolor: "rgba(25, 118, 210, 0.28) !important",
-                        },
-                    },
-                },
-            },
-        },
-    };
+    const menuPropsSettings = getDropdownMenuProps(accentColor);
 
     return (
         <div
