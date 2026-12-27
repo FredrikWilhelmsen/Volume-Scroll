@@ -12,6 +12,7 @@ import { BarOverlay } from "./overlays/BarOverlay";
 import { CircleOverlay } from "./overlays/CircleOverlay";
 import { RetroBarOverlay } from "./overlays/RetroBarOverlay";
 import { CustomOverlay } from "./overlays/CustomOverlay";
+import { useDisplayTracking } from "../hooks/useDisplayTracking";
 
 export interface VolumeOverlayProps {
     type: OverlayType;
@@ -25,6 +26,8 @@ export interface VolumeOverlayProps {
     animationKey: number;
     playerRect?: DOMRect;
     parentRect?: DOMRect;
+    displayElement?: HTMLElement;
+    containerElement?: HTMLElement;
     isPaid: boolean;
 }
 
@@ -40,6 +43,8 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
     animationKey,
     playerRect,
     parentRect,
+    displayElement,
+    containerElement,
     isPaid,
 }) => {
     const [lastMuteStickyTime, setLastMuteStickyTime] = useState(0);
@@ -108,6 +113,34 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
         settings.overlayDuration,
     ]);
 
+    // Only the styles that anchor to the mouse ignore display tracking;
+    // bar/retro styles always derive their geometry from the display element.
+    const usesMousePosition =
+        (settings.overlayStyle === "number" ||
+            settings.overlayStyle === "circle" ||
+            settings.overlayStyle === "custom") &&
+        settings.overlayPosition === "mouse";
+
+    const displayTrackingMs =
+        settings.overlayDuration === 0 ? 0 : settings.overlayDuration + 500;
+
+    const trackedRects = useDisplayTracking(displayElement, {
+        enabled: !usesMousePosition,
+        trackingMs: displayTrackingMs,
+        resetKey: animationKey,
+        containerElement,
+    });
+
+    // Use the live rect pair when tracking is active, otherwise fall back to
+    // the snapshots taken by the handler at event time. The pair is switched
+    // atomically so live and snapshot rects are never mixed.
+    const trackedPair =
+        trackedRects.playerRect !== null && trackedRects.parentRect !== null
+            ? { player: trackedRects.playerRect, parent: trackedRects.parentRect }
+            : null;
+    const playerRectToUse = trackedPair?.player ?? playerRect;
+    const parentRectToUse = trackedPair?.parent ?? parentRect;
+
     const fadeStartPercentage =
         settings.overlayDuration > 250
             ? Math.round(
@@ -127,8 +160,8 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
                     settings={settings}
                     animationKey={animationKey}
                     fadeStartPercentage={fadeStartPercentage}
-                    playerRect={playerRect}
-                    parentRect={parentRect}
+                    playerRect={playerRectToUse}
+                    parentRect={parentRectToUse}
                     isMuteSticky={isMuteSticky}
                     lastMuteStickyType={lastMuteStickyType}
                     isPauseSticky={isPauseSticky}
@@ -146,8 +179,8 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
                     settings={settings}
                     animationKey={animationKey}
                     fadeStartPercentage={fadeStartPercentage}
-                    playerRect={playerRect}
-                    parentRect={parentRect}
+                    playerRect={playerRectToUse}
+                    parentRect={parentRectToUse}
                     isMuteSticky={isMuteSticky}
                     lastMuteStickyType={lastMuteStickyType}
                     isPauseSticky={isPauseSticky}
@@ -165,8 +198,8 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
                     settings={settings}
                     animationKey={animationKey}
                     fadeStartPercentage={fadeStartPercentage}
-                    playerRect={playerRect}
-                    parentRect={parentRect}
+                    playerRect={playerRectToUse}
+                    parentRect={parentRectToUse}
                     isMuteSticky={isMuteSticky}
                     lastMuteStickyType={lastMuteStickyType}
                     isPauseSticky={isPauseSticky}
@@ -191,8 +224,8 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
                             customOverlays={customOverlays}
                             animationKey={animationKey}
                             fadeStartPercentage={fadeStartPercentage}
-                            playerRect={playerRect}
-                            parentRect={parentRect}
+                            playerRect={playerRectToUse}
+                            parentRect={parentRectToUse}
                             isMuteSticky={isMuteSticky}
                             lastMuteStickyType={lastMuteStickyType}
                             isPauseSticky={isPauseSticky}
@@ -225,8 +258,8 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
                 settings={settings}
                 animationKey={animationKey}
                 fadeStartPercentage={fadeStartPercentage}
-                playerRect={playerRect}
-                parentRect={parentRect}
+                playerRect={playerRectToUse}
+                parentRect={parentRectToUse}
                 isMuteSticky={isMuteSticky}
                 lastMuteStickyType={lastMuteStickyType}
                 isPauseSticky={isPauseSticky}

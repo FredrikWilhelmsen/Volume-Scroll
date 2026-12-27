@@ -670,6 +670,8 @@ export class DefaultHandler {
                 animationKey={this.animationKey}
                 playerRect={displayRect}
                 parentRect={parentRect}
+                displayElement={display}
+                containerElement={container}
                 isPaid={this.isPaid}
             />,
         );
