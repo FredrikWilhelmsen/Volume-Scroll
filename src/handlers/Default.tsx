@@ -74,6 +74,12 @@ export class DefaultHandler {
     // only try once per element (avoids infinite reload loops on stubborn sites).
     protected corsReloadAttempted = new WeakSet<HTMLVideoElement>();
 
+    // Tracks videos that have a >100% boost pending user activation.
+    protected pendingBoostVideos = new Set<HTMLVideoElement>();
+    protected activationPollTimer: number | null = null;
+    protected activationPollStartTime: number = 0;
+    protected hasAppliedActivationSweep: boolean = false;
+
     public updateSettings(newSettings: Settings): void {
         this.settings = newSettings;
     }
@@ -150,7 +156,12 @@ export class DefaultHandler {
         return this.domains.includes(domain.toLowerCase());
     }
 
+    protected isUserActivated(): boolean {
+        return navigator.userActivation?.hasBeenActive === true;
+    }
+
     protected initAudioContext(): void {
+        if (!this.isUserActivated()) return;
         if (!this.audioCtx) {
             this.audioCtx = new (
                 window.AudioContext || (window as any).webkitAudioContext
@@ -297,6 +308,13 @@ export class DefaultHandler {
     }
 
     protected getGainNode(video: HTMLVideoElement): GainNode | null {
+        if (!this.isUserActivated()) {
+            debug(
+                "User has not interacted yet, skipping AudioContext/GainNode creation",
+            );
+            return null;
+        }
+
         this.initAudioContext();
 
         if (!this.audioCtx) {
@@ -343,6 +361,18 @@ export class DefaultHandler {
                                 debug(
                                     "[CORS] GainNode pre-warmed after soft-reload",
                                 );
+                                const state = this.volumeTargets.get(video);
+                                if (
+                                    !this.isDisabled &&
+                                    state &&
+                                    state.targetVolume > 1
+                                ) {
+                                    this.applyBoostToGainNode(
+                                        video,
+                                        gainNode,
+                                        state,
+                                    );
+                                }
                             } else {
                                 debug(
                                     "[CORS] GainNode creation still failed after soft-reload",
@@ -536,13 +566,21 @@ export class DefaultHandler {
     }
 
     protected getAllVideos(): HTMLVideoElement[] {
-        const videos = Array.from(
-            document.getElementsByTagName("VIDEO"),
-        ) as HTMLVideoElement[];
-        const audios = Array.from(
-            document.getElementsByTagName("AUDIO"),
-        ) as HTMLVideoElement[];
-        return [...videos, ...audios];
+        const collected = new Set<HTMLVideoElement>();
+        const walk = (root: Document | ShadowRoot | Element) => {
+            const media = root.querySelectorAll("video, audio");
+            for (const el of media) {
+                collected.add(el as HTMLVideoElement);
+            }
+            const all = root.querySelectorAll("*");
+            for (const el of all) {
+                if (el.shadowRoot) {
+                    walk(el.shadowRoot);
+                }
+            }
+        };
+        walk(document);
+        return Array.from(collected);
     }
 
     private updateOverlay(
@@ -798,6 +836,92 @@ export class DefaultHandler {
         }
     }
 
+    protected applyBoostToGainNode(
+        video: HTMLVideoElement,
+        gainNode: GainNode,
+        state: VideoState,
+    ): void {
+        this.isSettingInternally = true;
+        video.volume = 1;
+        video.muted = state.isMuted;
+        this.isSettingInternally = false;
+
+        const gainValue = state.isMuted ? 0 : state.targetVolume;
+        this.applyGain(gainNode, gainValue);
+        this.updateLockedAttributes(video);
+
+        this.isSettingInternally = true;
+        video.dispatchEvent(new Event("volumechange"));
+        this.isSettingInternally = false;
+    }
+
+    protected startActivationPolling(): void {
+        if (this.isDisabled || this.hasAppliedActivationSweep) return;
+        if (!navigator.userActivation) return;
+        if (this.activationPollTimer !== null) return;
+
+        this.activationPollStartTime = Date.now();
+        this.activationPollTimer = window.setInterval(() => {
+            if (this.isDisabled || this.pendingBoostVideos.size === 0) {
+                this.stopActivationPolling();
+                return;
+            }
+
+            if (this.isUserActivated()) {
+                this.stopActivationPolling();
+                this.applyPendingBoosts();
+                return;
+            }
+
+            if (Date.now() - this.activationPollStartTime >= 120_000) {
+                debug("Activation polling timed out after 120s");
+                this.stopActivationPolling();
+            }
+        }, 100);
+    }
+
+    protected stopActivationPolling(): void {
+        if (this.activationPollTimer !== null) {
+            clearInterval(this.activationPollTimer);
+            this.activationPollTimer = null;
+        }
+    }
+
+    protected applyPendingBoosts(): void {
+        if (this.isDisabled || this.hasAppliedActivationSweep) return;
+        if (!this.isUserActivated()) return;
+
+        this.hasAppliedActivationSweep = true;
+
+        const candidates = new Set<HTMLVideoElement>([
+            ...this.pendingBoostVideos,
+            ...this.watchdogs,
+            ...this.getAllVideos(),
+        ]);
+
+        for (const video of candidates) {
+            const state = this.volumeTargets.get(video);
+            if (!state || state.targetVolume <= 1) continue;
+            if (this.gainNodes.has(video)) continue;
+
+            const gainNode = this.getGainNode(video);
+            if (gainNode) {
+                this.applyBoostToGainNode(video, gainNode, state);
+                this.pendingBoostVideos.delete(video);
+                debug(
+                    `Applied pending boost (${state.targetVolume * 100}%) after user activation`,
+                    video,
+                );
+            } else if (!this.corsReloadPending.has(video)) {
+                state.targetVolume = 1;
+                this.updateLockedAttributes(video);
+                this.pendingBoostVideos.delete(video);
+            }
+        }
+
+        this.pendingBoostVideos.clear();
+    }
+
     protected setVolume(
         volume: number,
         video: HTMLVideoElement,
@@ -834,6 +958,7 @@ export class DefaultHandler {
 
         if (gainNode) {
             // We have an audio graph — volume maps 1:1 onto the gain.
+            this.pendingBoostVideos.delete(video);
             this.isSettingInternally = true;
             video.volume = 1; // Max out the actual video element
             video.muted = state.isMuted;
@@ -848,17 +973,38 @@ export class DefaultHandler {
                 gainNode,
             );
         } else if (volume > 100) {
-            // Wanted to boost but no GainNode available (CORS, etc.) — cap at 100%.
-            debug("Boosting failed or not allowed, capping at 100%");
             this.isSettingInternally = true;
             video.volume = 1;
             video.muted = state.isMuted;
             this.isSettingInternally = false;
 
-            // Correct the target since we failed to boost
-            state.targetVolume = 1;
-            effectiveVolume = 100;
+            if (!this.isUserActivated()) {
+                // User hasn't interacted yet: preserve targetVolume and UI value,
+                // and poll navigator.userActivation.hasBeenActive if supported.
+                this.pendingBoostVideos.add(video);
+                this.startActivationPolling();
+                debug(
+                    `Pending >100% boost (${volume}%) until user activation`,
+                    video,
+                );
+            } else if (this.corsReloadPending.has(video)) {
+                // Soft-reload in progress; preserve targetVolume so onReady can apply it.
+                debug(
+                    `Pending >100% boost (${volume}%) until CORS soft-reload completes`,
+                    video,
+                );
+            } else {
+                // Wanted to boost but no GainNode available (CORS, etc.) — cap at 100%.
+                debug("Boosting failed or not allowed, capping at 100%");
+                state.targetVolume = 1;
+                effectiveVolume = 100;
+                this.updateLockedAttributes(video);
+            }
         } else {
+            this.pendingBoostVideos.delete(video);
+            if (this.pendingBoostVideos.size === 0) {
+                this.stopActivationPolling();
+            }
             // Normal volume logic, no audio graph — plain element volume.
             // Also reset any stale cached gain that could not be applied.
             const staleGain = this.gainNodes.get(video);
@@ -1200,6 +1346,7 @@ export class DefaultHandler {
         debug(`Handler disabled state changed to: ${disabled}`);
 
         if (disabled) {
+            this.stopActivationPolling();
             // Remove boost before stopping the watchdogs so the site regains
             // full control at a sane loudness (no stuck >100% gain).
             this.cleanupAudioGraph();
