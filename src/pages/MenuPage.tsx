@@ -258,17 +258,9 @@ const MenuPage: React.FC<MenuPageInterface> = ({
                         review
                     </a>
                     <br />
-                    or buy me a{" "}
-                    <a
-                        href="https://ko-fi.com/fredrikwilhelmsen"
-                        target="_blank"
-                        rel="noreferrer"
-                    >
-                        coffee
-                    </a>
-                    <br />
+                    or{" "}
                     <a href="#" onClick={handleReportIssue}>
-                        Report an issue
+                        reporting an issue
                     </a>
                 </Typography>
             </footer>

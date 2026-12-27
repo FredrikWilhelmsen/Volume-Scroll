@@ -91,6 +91,26 @@ const UpdatePage: React.FC<UpdatePageInterface> = ({ settings, setPage }) => {
                 </a>
             </Typography>
 
+            <Typography
+                variant="body2"
+                sx={{
+                    fontSize: "16px",
+                    paddingTop: "8px",
+                    color: "gray",
+                }}
+            >
+                Want to show support? Buy me a{" "}
+                <a
+                    style={{ color: "#7c2eb8" }}
+                    href="https://ko-fi.com/fredrikwilhelmsen"
+                    target="_blank"
+                    rel="noreferrer"
+                >
+                    coffee
+                </a>{" "}
+                on Ko-fi
+            </Typography>
+
             <Divider style={{ marginBottom: "16px" }} />
 
             <Box sx={{ flexGrow: 1, overflowY: "auto", paddingBottom: "16px" }}>
