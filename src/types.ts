@@ -190,6 +190,10 @@ export const defaultExtensionData: ExtensionData = {
             ".yt-live-chat-renderer",
             ".ytp-ce-covering-overlay",
         ],
+        "music.youtube.com": [
+            "tp-yt-paper-listbox.style-scope",
+            "ytmusic-add-to-playlist-renderer.style-scope",
+        ],
     },
     customOverlays: {
         "Hearts": {
@@ -320,7 +324,7 @@ export const defaultExtensionData: ExtensionData = {
         }
       },
     lastVersionRead: "0.0.0",
-    schemaVersion: 7,
+    schemaVersion: 8,
 };
 
 export interface ExportData extends Partial<
