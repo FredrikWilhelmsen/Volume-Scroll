@@ -407,8 +407,7 @@ browser.runtime.onInstalled.addListener(async (details) => {
         }
         if (schemaVersion === 7) {
             // Ignore YouTube Music popup elements (the listbox and the
-            // add-to-playlist renderer) so scrolling over them doesn't
-            // hijack the volume. Added for users who don't have them yet.
+            // add-to-playlist renderer)
             const currentIgnored = {
                 ...(newExtensionData.ignoredElements || {}),
             };
