@@ -6,7 +6,7 @@ import Select, { SelectChangeEvent } from "@mui/material/Select";
 import MenuItem from "@mui/material/MenuItem";
 import { Settings } from "../types";
 import ResetButton from "./ResetButton";
-import { getDropdownMenuProps } from "./dropdownMenuStyles";
+import { getDropdownMenuProps, getDropdownSelectSx } from "./dropdownMenuStyles";
 
 interface DropdownItem {
     value: string;
@@ -54,24 +54,7 @@ const NamedDropdown: React.FC<NamedDropdownProps> = ({
     const overridden = isOverridden(settingKey);
     const accentColor = overridden ? "#FCB900" : "#1976d2";
 
-    const dropdownSx = {
-        height: "32px",
-        fontSize: "0.9rem",
-        color: "white",
-        "& .MuiSelect-icon": {
-            color: "white",
-        },
-        "&:before": {
-            borderColor: accentColor,
-        },
-        "&:hover:not(.Mui-disabled):before": {
-            borderColor: `${accentColor} !important`,
-        },
-        "&:after": {
-            borderColor: accentColor,
-        },
-        boxShadow: "none",
-    };
+    const dropdownSx = getDropdownSelectSx(accentColor);
 
     const menuPropsSettings = getDropdownMenuProps(accentColor);
 

@@ -340,6 +340,71 @@ browser.runtime.onInstalled.addListener(async (details) => {
             };
             schemaVersion = 6;
         }
+        if (schemaVersion === 6) {
+            // Hotkeys used to be settable to any key, but are now limited to
+            // mouse buttons and modifier keys (the allowed sets are declared
+            // per setting via allowedKeys/allowMouse45 in HotkeyPage/MiscPage
+            // and mirrored in HotkeyDropdown). Reset only hotkeys that are
+            // no longer allowed; legal settings are kept as they are.
+            const hotkeyKeys = [
+                "modifierKey",
+                "alternateVolumeIncrementHotkey",
+                "toggleMuteKey",
+                "togglePauseKey",
+            ] as const;
+            const allowedHotkeys: Record<string, string[]> = {
+                modifierKey: [
+                    "Left Mouse",
+                    "Middle Mouse",
+                    "Right Mouse",
+                    "Mouse 4",
+                    "Mouse 5",
+                    "Shift",
+                    "Alt",
+                    "Control",
+                ],
+                alternateVolumeIncrementHotkey: [
+                    "Left Mouse",
+                    "Middle Mouse",
+                    "Right Mouse",
+                    "Mouse 4",
+                    "Mouse 5",
+                    "Shift",
+                    "Alt",
+                    "Control",
+                ],
+                toggleMuteKey: ["Left Mouse", "Middle Mouse", "Right Mouse"],
+                togglePauseKey: ["Left Mouse", "Middle Mouse", "Right Mouse"],
+            };
+
+            const sanitizeHotkeys = <T extends Partial<Settings>>(
+                settings: T,
+            ): T => {
+                const sanitized: Partial<Settings> = { ...settings };
+                for (const key of hotkeyKeys) {
+                    const value = sanitized[key];
+                    if (
+                        typeof value === "string" &&
+                        !allowedHotkeys[key].includes(value)
+                    ) {
+                        sanitized[key] = defaultSettings[key];
+                    }
+                }
+                return sanitized as T;
+            };
+
+            newExtensionData.globalSettings = sanitizeHotkeys(
+                newExtensionData.globalSettings,
+            );
+            const sanitizedOverrides: Record<string, Partial<Settings>> = {};
+            for (const domain of Object.keys(newExtensionData.domainOverrides)) {
+                sanitizedOverrides[domain] = sanitizeHotkeys(
+                    newExtensionData.domainOverrides[domain],
+                );
+            }
+            newExtensionData.domainOverrides = sanitizedOverrides;
+            schemaVersion = 7;
+        }
 
         newExtensionData.schemaVersion = schemaVersion;
         await browser.storage.sync.set({ extensionData: newExtensionData });

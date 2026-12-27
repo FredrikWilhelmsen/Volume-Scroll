@@ -1,7 +1,7 @@
 import React from "react";
 import { Settings } from "../types";
 import SettingsSwitch from "./SettingsSwitch";
-import HotkeyButton from "./HotkeyButton";
+import HotkeyDropdown from "./HotkeyDropdown";
 import ResetButton from "./ResetButton";
 
 interface ToggleHotkeyProps {
@@ -92,9 +92,9 @@ const ToggleHotkey: React.FC<ToggleHotkeyProps> = ({
                 }}
             >
                 <div style={{ flexGrow: 1 }}>
-                    <HotkeyButton
+                    <HotkeyDropdown
                         value={hotkey}
-                        onSet={handleHotkeyChange}
+                        onChange={handleHotkeyChange}
                         disabled={isHotkeyCurrentlyDisabled}
                         tooltip={hotkeyTooltip}
                         allowedKeys={allowedKeys}

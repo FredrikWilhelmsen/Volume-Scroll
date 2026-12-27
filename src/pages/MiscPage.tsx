@@ -199,7 +199,7 @@ const MiscPage: React.FC<MiscPageInterface> = ({
                             !getValue("useMouseWheelVolume") ||
                             !useAlternateVolumeIncrement
                         }
-                        tooltip="Click to change alternate step hotkey. Limited to mouse buttons and modifier keys (Alt, Ctrl, Shift)."
+                        tooltip="Select the alternate step hotkey. Limited to mouse buttons and modifier keys (Alt, Ctrl, Shift)."
                         allowedKeys={["Shift", "Alt", "Control"]}
                         allowMouse45={true}
                         activeDomain={activeDomain}
