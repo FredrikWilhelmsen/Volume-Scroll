@@ -375,6 +375,12 @@ const OverlayPage: React.FC<OverlayPageInterface> = ({
                                     fullWidth
                                     disabled={!useMouseWheelVolume || !useOverlay}
                                     onClick={onOpenPayment}
+                                    sx={{
+                                        // Reserve the override reset-button column (20px icon + 10px padding + 8px margin)
+                                        ...(activeDomain && {
+                                            width: "calc(100% - 38px)",
+                                        }),
+                                    }}
                                 >
                                     Unlock
                                 </Button>
@@ -421,7 +427,13 @@ const OverlayPage: React.FC<OverlayPageInterface> = ({
                                     fullWidth
                                     disabled={!useMouseWheelVolume || !useOverlay}
                                     onClick={() => setPage("customOverlayPage")}
-                                    sx={{ marginTop: "12px" }}
+                                    sx={{
+                                        marginTop: "12px",
+                                        // Reserve the override reset-button column (20px icon + 10px padding + 8px margin)
+                                        ...(activeDomain && {
+                                            width: "calc(100% - 38px)",
+                                        }),
+                                    }}
                                 >
                                     Edit Overlays
                                 </Button>
