@@ -214,7 +214,13 @@ const MiscPage: React.FC<MiscPageInterface> = ({
                         fullWidth
                         disabled={!isPaid}
                         onClick={onOpenLogin}
-                        sx={{ marginTop: "12px" }}
+                        sx={{
+                            marginTop: "12px",
+                            // Reserve the override reset-button column (20px icon + 10px padding + 8px margin)
+                            ...(activeDomain && {
+                                width: "calc(100% - 38px)",
+                            }),
+                        }}
                     >
                         Manage Subscription
                     </Button>
