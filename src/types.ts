@@ -190,7 +190,10 @@ export const defaultExtensionData: ExtensionData = {
             ".yt-live-chat-renderer",
             ".ytp-ce-covering-overlay",
         ],
-        "music.youtube.com": ["tp-yt-paper-listbox.style-scope"],
+        "music.youtube.com": [
+            "tp-yt-paper-listbox.style-scope",
+            "ytmusic-add-to-playlist-renderer.style-scope",
+        ],
     },
     customOverlays: {
         "Hearts": {

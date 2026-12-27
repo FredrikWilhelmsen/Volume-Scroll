@@ -406,16 +406,23 @@ browser.runtime.onInstalled.addListener(async (details) => {
             schemaVersion = 7;
         }
         if (schemaVersion === 7) {
-            // Ignore the YouTube Music listbox popup so scrolling over it
-            // doesn't hijack the volume. Added for users who don't have it yet.
+            // Ignore YouTube Music popup elements (the listbox and the
+            // add-to-playlist renderer) so scrolling over them doesn't
+            // hijack the volume. Added for users who don't have them yet.
             const currentIgnored = {
                 ...(newExtensionData.ignoredElements || {}),
             };
             const ytmusicIgnored = [
                 ...(currentIgnored["music.youtube.com"] || []),
             ];
-            if (!ytmusicIgnored.includes("tp-yt-paper-listbox.style-scope")) {
-                ytmusicIgnored.push("tp-yt-paper-listbox.style-scope");
+            const ytmusicDefaults = [
+                "tp-yt-paper-listbox.style-scope",
+                "ytmusic-add-to-playlist-renderer.style-scope",
+            ];
+            for (const item of ytmusicDefaults) {
+                if (!ytmusicIgnored.includes(item)) {
+                    ytmusicIgnored.push(item);
+                }
             }
             currentIgnored["music.youtube.com"] = ytmusicIgnored;
             newExtensionData.ignoredElements = currentIgnored;
