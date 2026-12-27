@@ -320,7 +320,7 @@ export const defaultExtensionData: ExtensionData = {
         }
       },
     lastVersionRead: "0.0.0",
-    schemaVersion: 6,
+    schemaVersion: 7,
 };
 
 export interface ExportData extends Partial<

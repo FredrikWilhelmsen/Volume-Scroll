@@ -1,6 +1,6 @@
 import React from "react";
 import { Settings } from "../types";
-import HotkeyButton from "./HotkeyButton";
+import HotkeyDropdown from "./HotkeyDropdown";
 import ResetButton from "./ResetButton";
 
 interface HotkeyProps {
@@ -46,9 +46,9 @@ const Hotkey: React.FC<HotkeyProps> = ({
             }}
         >
             <div style={{ flexGrow: 1 }}>
-                <HotkeyButton
+                <HotkeyDropdown
                     value={value}
-                    onSet={handleHotkeyChange}
+                    onChange={handleHotkeyChange}
                     disabled={disabled}
                     tooltip={tooltip}
                     allowedKeys={allowedKeys}

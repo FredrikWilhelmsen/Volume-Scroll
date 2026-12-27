@@ -1,6 +1,7 @@
-// Shared MenuProps styling for popup dropdowns (OverlayPage + NamedDropdown).
-// The menus match the popup's dark theme (#131b28 base) instead of the old
-// light "white" paper that flipped the popup's identity when opened.
+// Shared styling for popup dropdowns (OverlayPage's NamedDropdown and the
+// hotkey dropdowns). The selects and menus match the popup's dark theme
+// (#131b28 base) instead of the old light "white" paper that flipped the
+// popup's identity when opened.
 // Kept out of utils.ts because that module is also bundled for the background
 // script, which should not pull in popup/MUI concerns.
 
@@ -16,6 +17,27 @@ const hexToRgba = (hex: string, alpha: number): string => {
 
 // accentColor should be the same accent the dropdown border uses:
 // "#1976d2" normally, "#FCB900" when the setting is domain-overridden.
+export const getDropdownSelectSx = (accentColor: string) => {
+    return {
+        height: "32px",
+        fontSize: "0.9rem",
+        color: "white",
+        "& .MuiSelect-icon": {
+            color: "white",
+        },
+        "&:before": {
+            borderColor: accentColor,
+        },
+        "&:hover:not(.Mui-disabled):before": {
+            borderColor: `${accentColor} !important`,
+        },
+        "&:after": {
+            borderColor: accentColor,
+        },
+        boxShadow: "none",
+    };
+};
+
 export const getDropdownMenuProps = (accentColor: string) => {
     return {
         disableScrollLock: true,

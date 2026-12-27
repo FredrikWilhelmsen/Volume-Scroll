@@ -1,7 +1,6 @@
 import React from "react";
 import { Settings, Pages } from "../types";
 import BackButton from "../components/BackButton";
-import "../style/hotkeyPage.css";
 import ToggleHotkey from "../components/ToggleHotkey";
 import Toggle from "../components/Toggle";
 
@@ -77,7 +76,7 @@ const HotkeyPage: React.FC<HotkeyPageInterface> = ({
                     hotkey={modifierKey}
                     disabled={!useMouseWheelVolume}
                     switchTooltip="Set a key that must be held down for Volume Scroll to work"
-                    hotkeyTooltip="Click to change modifier hotkey. Limited to mouse buttons and modifier keys (Alt, Ctrl, Shift)."
+                    hotkeyTooltip="Select the modifier hotkey. Limited to mouse buttons and modifier keys (Alt, Ctrl, Shift)."
                     allowedKeys={["Shift", "Alt", "Control"]}
                     allowMouse45={true}
                     activeDomain={activeDomain}
@@ -106,7 +105,7 @@ const HotkeyPage: React.FC<HotkeyPageInterface> = ({
                     hotkey={toggleMuteKey}
                     disabled={!useMouseWheelVolume}
                     switchTooltip="Set a key that will mute or unmute the video when pressed"
-                    hotkeyTooltip="Click to change mute hotkey. Limited to mouse buttons (excluding Mouse 4 & 5)."
+                    hotkeyTooltip="Select the mute hotkey. Limited to mouse buttons (excluding Mouse 4 & 5)."
                     allowedKeys={[]}
                     allowMouse45={false}
                     activeDomain={activeDomain}
@@ -123,7 +122,7 @@ const HotkeyPage: React.FC<HotkeyPageInterface> = ({
                     hotkey={togglePauseKey}
                     disabled={!useMouseWheelVolume}
                     switchTooltip="Set a key that will pause or play the video when pressed"
-                    hotkeyTooltip="Click to change pause hotkey. Limited to mouse buttons (excluding Mouse 4 & 5)."
+                    hotkeyTooltip="Select the pause hotkey. Limited to mouse buttons (excluding Mouse 4 & 5)."
                     allowedKeys={[]}
                     allowMouse45={false}
                     activeDomain={activeDomain}
