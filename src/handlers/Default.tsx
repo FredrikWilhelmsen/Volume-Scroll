@@ -160,12 +160,27 @@ export class DefaultHandler {
         return navigator.userActivation?.hasBeenActive === true;
     }
 
-    protected initAudioContext(): void {
-        if (!this.isUserActivated()) return;
+    protected canRunAudioContext(): boolean {
+        return (
+            this.isUserActivated() || this.audioCtx?.state === "running"
+        );
+    }
+
+    protected initAudioContext(allowWithoutActivation = false): void {
+        if (!allowWithoutActivation && !this.isUserActivated()) return;
         if (!this.audioCtx) {
             this.audioCtx = new (
                 window.AudioContext || (window as any).webkitAudioContext
             )();
+            this.audioCtx.addEventListener("statechange", () => {
+                if (
+                    this.audioCtx?.state === "running" &&
+                    this.pendingBoostVideos.size > 0
+                ) {
+                    this.stopActivationPolling();
+                    this.applyPendingBoosts();
+                }
+            });
         }
     }
 
@@ -307,15 +322,18 @@ export class DefaultHandler {
         }
     }
 
-    protected getGainNode(video: HTMLVideoElement): GainNode | null {
-        if (!this.isUserActivated()) {
+    protected getGainNode(
+        video: HTMLVideoElement,
+        allowWithoutActivation = false,
+    ): GainNode | null {
+        if (!allowWithoutActivation && !this.isUserActivated()) {
             debug(
                 "User has not interacted yet, skipping AudioContext/GainNode creation",
             );
             return null;
         }
 
-        this.initAudioContext();
+        this.initAudioContext(allowWithoutActivation);
 
         if (!this.audioCtx) {
             debug("AudioContext failed to initialize");
@@ -323,7 +341,12 @@ export class DefaultHandler {
         }
 
         if (this.audioCtx.state === "suspended") {
-            this.audioCtx.resume();
+            this.audioCtx.resume().catch(() => {});
+            // Never attach createMediaElementSource while suspended, or audio will mute.
+            debug(
+                "AudioContext is suspended, deferring GainNode creation until running",
+            );
+            return null;
         }
 
         // Runtime CORS check:
@@ -869,7 +892,7 @@ export class DefaultHandler {
                 return;
             }
 
-            if (this.isUserActivated()) {
+            if (this.canRunAudioContext()) {
                 this.stopActivationPolling();
                 this.applyPendingBoosts();
                 return;
@@ -891,7 +914,7 @@ export class DefaultHandler {
 
     protected applyPendingBoosts(): void {
         if (this.isDisabled || this.hasAppliedActivationSweep) return;
-        if (!this.isUserActivated()) return;
+        if (!this.canRunAudioContext()) return;
 
         this.hasAppliedActivationSweep = true;
 
@@ -906,7 +929,7 @@ export class DefaultHandler {
             if (!state || state.targetVolume <= 1) continue;
             if (this.gainNodes.has(video)) continue;
 
-            const gainNode = this.getGainNode(video);
+            const gainNode = this.getGainNode(video, true);
             if (gainNode) {
                 this.applyBoostToGainNode(video, gainNode, state);
                 this.pendingBoostVideos.delete(video);
@@ -956,7 +979,8 @@ export class DefaultHandler {
         // still boosted). Only create the graph on-demand for a >100% request.
         const existingGain = this.gainNodes.get(video);
         const gainNode =
-            existingGain || (volume > 100 ? this.getGainNode(video) : null);
+            existingGain ||
+            (volume > 100 ? this.getGainNode(video, true) : null);
 
         if (gainNode) {
             // We have an audio graph — volume maps 1:1 onto the gain.
@@ -980,13 +1004,16 @@ export class DefaultHandler {
             video.muted = state.isMuted;
             this.isSettingInternally = false;
 
-            if (!this.isUserActivated()) {
-                // User hasn't interacted yet: preserve targetVolume and UI value,
-                // and poll navigator.userActivation.hasBeenActive if supported.
+            if (
+                !this.canRunAudioContext() ||
+                this.audioCtx?.state === "suspended"
+            ) {
+                // User hasn't interacted in this frame yet (or AudioContext is still resuming):
+                // preserve targetVolume and UI value until AudioContext is running.
                 this.pendingBoostVideos.add(video);
                 this.startActivationPolling();
                 debug(
-                    `Pending >100% boost (${volume}%) until user activation`,
+                    `Pending >100% boost (${volume}%) until AudioContext is running`,
                     video,
                 );
             } else if (this.corsReloadPending.has(video)) {
