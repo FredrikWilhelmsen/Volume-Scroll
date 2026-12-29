@@ -88,6 +88,129 @@ const processedMessageIds = new Set<string>();
 let parentDisabledState: boolean = false;
 let parentHasVideoState: boolean = false;
 let parentIsFullscreenState: boolean = false;
+const childHasVideoWindows = new Set<MessageEventSource>();
+let lastReportedChildHasVideo: boolean | null = null;
+const lastBroadcastToIframe = new WeakMap<Window, string>();
+
+const hasLocalMedia = (): boolean => {
+    return document.querySelector("video, audio") !== null;
+};
+
+const hasAnyVideoInSubtree = (): boolean => {
+    return hasLocalMedia() || childHasVideoWindows.size > 0;
+};
+
+const reportChildStatusToParent = (force = false): void => {
+    if (window.self === window.top) return;
+    const hasVideo = hasAnyVideoInSubtree();
+    if (!force && lastReportedChildHasVideo === hasVideo) return;
+    lastReportedChildHasVideo = hasVideo;
+    window.parent.postMessage(
+        {
+            type: "VOLUME_SCROLL_CHILD_STATUS",
+            hasVideo,
+        },
+        "*",
+    );
+};
+
+const findChildIframeAtPoint = (
+    x: number,
+    y: number,
+    excludeSource?: MessageEventSource | null,
+): { iframe: HTMLIFrameElement; rect: DOMRect } | null => {
+    const elements = document.elementsFromPoint(x, y);
+    for (const el of elements) {
+        if (el instanceof HTMLIFrameElement && el.contentWindow) {
+            if (excludeSource && el.contentWindow === excludeSource) {
+                continue;
+            }
+            return {
+                iframe: el,
+                rect: el.getBoundingClientRect(),
+            };
+        }
+    }
+    return null;
+};
+
+const buildWheelRelayPayload = (
+    e: WheelEvent,
+    clientX: number,
+    clientY: number,
+    relayDirection: "up" | "down",
+) => ({
+    type: "VOLUME_SCROLL_RELAY",
+    messageId: Math.random().toString(36).slice(2, 11),
+    relayDirection,
+    deltaY: e.deltaY,
+    deltaMode: e.deltaMode,
+    clientX,
+    clientY,
+    buttons: e.buttons,
+    ctrlKey: e.ctrlKey,
+    shiftKey: e.shiftKey,
+    altKey: e.altKey,
+    metaKey: e.metaKey,
+});
+
+const buildMouseRelayPayload = (
+    type: "VOLUME_MUTE_RELAY" | "VOLUME_PAUSE_RELAY",
+    e: MouseEvent,
+    clientX: number,
+    clientY: number,
+    relayDirection: "up" | "down",
+) => ({
+    type,
+    messageId: Math.random().toString(36).slice(2, 11),
+    relayDirection,
+    clientX,
+    clientY,
+    button: e.button,
+    buttons: e.buttons,
+    ctrlKey: e.ctrlKey,
+    shiftKey: e.shiftKey,
+    altKey: e.altKey,
+    metaKey: e.metaKey,
+});
+
+const markPreventClickForButton = (button: number): void => {
+    const key = getMouseKey(button);
+    if (key === "Right Mouse") preventContextMenu = true;
+    else if (key === "Middle Mouse") preventMiddleClick = true;
+    else if (key === "Left Mouse") preventLeftClick = true;
+    else if (key === "Mouse 4") preventMouse4Click = true;
+    else if (key === "Mouse 5") preventMouse5Click = true;
+};
+
+const tryRelayMouseDownToChild = (
+    type: "VOLUME_MUTE_RELAY" | "VOLUME_PAUSE_RELAY",
+    e: MouseEvent,
+): boolean => {
+    const elementsAtPoint = document.elementsFromPoint(e.clientX, e.clientY);
+    if (handler.isIgnored(elementsAtPoint)) return false;
+
+    const child = findChildIframeAtPoint(e.clientX, e.clientY);
+    if (!child || !childHasVideoWindows.has(child.iframe.contentWindow!)) {
+        return false;
+    }
+
+    debug(`Relaying ${type} down to child iframe`);
+    e.preventDefault();
+    e.stopPropagation();
+    child.iframe.contentWindow!.postMessage(
+        buildMouseRelayPayload(
+            type,
+            e,
+            e.clientX - child.rect.left,
+            e.clientY - child.rect.top,
+            "down",
+        ),
+        "*",
+    );
+    markPreventClickForButton(e.button);
+    return true;
+};
 
 const extpay = ExtPay("volume-scroll");
 
@@ -146,8 +269,11 @@ export function unbindListeners(): void {
     listenersBound = false;
 }
 
-export function updateListenerState(): void {
+export function updateListenerState(force = false): void {
     const disabled = isDisabledOnSite();
+    if (!force && disabled === !listenersBound && (disabled || listenersBound)) {
+        return;
+    }
     debug(
         `Updating listener state. isDisabledOnSite: ${disabled}, listenersBound: ${listenersBound}`,
     );
@@ -261,11 +387,26 @@ export const init = () => {
                         type: "VOLUME_SCROLL_IFRAME_PONG",
                         parentDisabled: isDisabledOnSite(),
                         parentHasVideo:
-                            document.getElementsByTagName("video").length > 0,
+                            hasAnyVideoInSubtree() || parentHasVideoState,
                         parentIsFullscreen: isFullscreenModeActive(),
+                        parentIsPaid: handler.getIsPaid(),
                     },
                     "*",
                 );
+                return;
+            }
+
+            if (
+                event.data.type === "VOLUME_SCROLL_CHILD_STATUS" &&
+                event.source
+            ) {
+                if (event.data.hasVideo) {
+                    childHasVideoWindows.add(event.source);
+                } else {
+                    childHasVideoWindows.delete(event.source);
+                }
+                broadcastStatusToIframes();
+                reportChildStatusToParent();
                 return;
             }
 
@@ -284,6 +425,7 @@ export const init = () => {
                     parentIsFullscreenState = event.data.parentIsFullscreen;
                 }
                 updateListenerState();
+                broadcastStatusToIframes();
                 return;
             }
 
@@ -425,15 +567,45 @@ export const init = () => {
                     }
                 }
 
-                if (!handled && !isTop) {
-                    // Relay it to the next parent
-                    debug(`Relaying ${event.data.type} up to parent`);
-                    const relayData = {
-                        ...event.data,
-                        clientX: x,
-                        clientY: y,
-                    };
-                    window.parent.postMessage(relayData, "*");
+                if (!handled) {
+                    const relayDirection = event.data.relayDirection;
+                    if (relayDirection !== "up") {
+                        const child = findChildIframeAtPoint(
+                            x,
+                            y,
+                            relayDirection === "down" ? null : event.source,
+                        );
+                        if (
+                            child &&
+                            childHasVideoWindows.has(child.iframe.contentWindow!)
+                        ) {
+                            debug(
+                                `Relaying ${event.data.type} down to child iframe`,
+                            );
+                            child.iframe.contentWindow!.postMessage(
+                                {
+                                    ...event.data,
+                                    relayDirection: "down",
+                                    clientX: x - child.rect.left,
+                                    clientY: y - child.rect.top,
+                                },
+                                "*",
+                            );
+                            return;
+                        }
+                    }
+
+                    if (!isTop && relayDirection !== "down") {
+                        // Relay it to the next parent
+                        debug(`Relaying ${event.data.type} up to parent`);
+                        const relayData = {
+                            ...event.data,
+                            relayDirection: "up",
+                            clientX: x,
+                            clientY: y,
+                        };
+                        window.parent.postMessage(relayData, "*");
+                    }
                 }
                 return;
             }
@@ -462,20 +634,23 @@ export const init = () => {
                 { type: "VOLUME_SCROLL_IFRAME_PING" },
                 "*",
             );
+            reportChildStatusToParent(true);
+            broadcastStatusToIframes();
         } else {
             broadcastStatusToIframes();
-
-            const videoObserver = new MutationObserver(() => {
-                broadcastStatusToIframes();
-            });
-            videoObserver.observe(document.body || document.documentElement, {
-                childList: true,
-                subtree: true,
-            });
         }
 
+        const videoObserver = new MutationObserver(() => {
+            reportChildStatusToParent();
+            broadcastStatusToIframes();
+        });
+        videoObserver.observe(document.body || document.documentElement, {
+            childList: true,
+            subtree: true,
+        });
+
         // Sync the listener registration state based on whether site is enabled/disabled
-        updateListenerState();
+        updateListenerState(true);
     });
 };
 
@@ -496,7 +671,7 @@ browser.storage.onChanged.addListener((changes, areaName) => {
     handler.updateIgnoredElements(data.ignoredElements?.[hostname] || []);
     debug("Settings reapplied: ", settings);
 
-    updateListenerState();
+    updateListenerState(true);
 
     if (window.self === window.top) {
         broadcastStatusToIframes();
@@ -574,19 +749,24 @@ const isDisabledOnSite = function (): boolean {
 
 export function broadcastStatusToIframes(): void {
     const iframes = document.getElementsByTagName("iframe");
-    const hasVideo = document.getElementsByTagName("video").length > 0;
+    const hasVideo = hasAnyVideoInSubtree() || parentHasVideoState;
     const disabled = isDisabledOnSite();
     const isFsActive = isFullscreenModeActive();
+    const isPaid = handler.getIsPaid();
+    const stateKey = `${disabled}|${hasVideo}|${isFsActive}|${isPaid}`;
 
     for (let i = 0; i < iframes.length; i++) {
         try {
-            iframes[i].contentWindow?.postMessage(
+            const win = iframes[i].contentWindow;
+            if (!win || lastBroadcastToIframe.get(win) === stateKey) continue;
+            lastBroadcastToIframe.set(win, stateKey);
+            win.postMessage(
                 {
                     type: "VOLUME_SCROLL_PARENT_STATUS",
                     parentDisabled: disabled,
                     parentHasVideo: hasVideo,
                     parentIsFullscreen: isFsActive,
-                    parentIsPaid: handler.getIsPaid(),
+                    parentIsPaid: isPaid,
                 },
                 "*",
             );
@@ -679,11 +859,37 @@ export function onScroll(e: WheelEvent): void {
             return;
         }
 
-        const localVideo = document.getElementsByTagName("video")[0];
+        // If no local video/audio here, relay down to a video-containing child iframe if one is under the cursor,
+        // otherwise assume we are an overlay and shout to the parent.
+        if (!hasLocalMedia()) {
+            const child = findChildIframeAtPoint(e.clientX, e.clientY);
+            if (
+                child &&
+                childHasVideoWindows.has(child.iframe.contentWindow!)
+            ) {
+                if (doVolumeScroll(e)) {
+                    debug(
+                        "In iframe without local media, relaying scroll down to child iframe",
+                    );
+                    e.preventDefault();
+                    e.stopPropagation();
+                    child.iframe.contentWindow!.postMessage(
+                        buildWheelRelayPayload(
+                            e,
+                            e.clientX - child.rect.left,
+                            e.clientY - child.rect.top,
+                            "down",
+                        ),
+                        "*",
+                    );
+                    return;
+                }
+            }
 
-        // If no video here, assume we are an overlay and shout to the parent
-        if (!localVideo) {
             if (parentDisabledState || !parentHasVideoState) {
+                debug(
+                    `In iframe without local media, ignoring scroll (parentDisabled: ${parentDisabledState}, parentHasVideo: ${parentHasVideoState})`,
+                );
                 return;
             }
 
@@ -699,19 +905,7 @@ export function onScroll(e: WheelEvent): void {
 
                 // "*" allows communication even if the iframe is cross-origin
                 window.parent.postMessage(
-                    {
-                        type: "VOLUME_SCROLL_RELAY",
-                        messageId: Math.random().toString(36).slice(2, 11),
-                        deltaY: e.deltaY,
-                        deltaMode: e.deltaMode,
-                        clientX: e.clientX,
-                        clientY: e.clientY,
-                        buttons: e.buttons,
-                        ctrlKey: e.ctrlKey,
-                        shiftKey: e.shiftKey,
-                        altKey: e.altKey,
-                        metaKey: e.metaKey,
-                    },
+                    buildWheelRelayPayload(e, e.clientX, e.clientY, "up"),
                     "*",
                 );
             } else {
@@ -751,6 +945,7 @@ export function onScroll(e: WheelEvent): void {
 
     // Check settings
     if (!doVolumeScroll(e)) {
+        debug("doVolumeScroll returned false, ignoring scroll");
         // If a modifier key that is set to Inverted is being used,
         // the user likely wants to scroll the page normally (vertically),
         // but Shift/Ctrl would normally trigger horizontal scroll or zoom.
@@ -854,7 +1049,33 @@ export function onScroll(e: WheelEvent): void {
         preventMiddleClick = true;
     }
 
-    handler.scroll(e, body);
+    const handled = handler.scroll(e, body);
+    if (!handled) {
+        const elementsAtPoint = document.elementsFromPoint(
+            e.clientX,
+            e.clientY,
+        );
+        if (!handler.isIgnored(elementsAtPoint)) {
+            const child = findChildIframeAtPoint(e.clientX, e.clientY);
+            if (
+                child &&
+                childHasVideoWindows.has(child.iframe.contentWindow!)
+            ) {
+                debug("Relaying scroll down to child iframe");
+                e.preventDefault();
+                e.stopPropagation();
+                child.iframe.contentWindow!.postMessage(
+                    buildWheelRelayPayload(
+                        e,
+                        e.clientX - child.rect.left,
+                        e.clientY - child.rect.top,
+                        "down",
+                    ),
+                    "*",
+                );
+            }
+        }
+    }
 }
 
 export function onMouseDown(e: MouseEvent): void {
@@ -955,8 +1176,11 @@ export function onMouseDown(e: MouseEvent): void {
                 return;
             }
 
-            const localVideo = document.getElementsByTagName("video")[0];
-            if (!localVideo) {
+            if (!hasLocalMedia()) {
+                if (tryRelayMouseDownToChild("VOLUME_MUTE_RELAY", e)) {
+                    return;
+                }
+
                 if (
                     parentDisabledState ||
                     !parentHasVideoState ||
@@ -970,32 +1194,17 @@ export function onMouseDown(e: MouseEvent): void {
                 e.stopPropagation();
 
                 window.parent.postMessage(
-                    {
-                        type: "VOLUME_MUTE_RELAY",
-                        messageId: Math.random().toString(36).slice(2, 11),
-                        clientX: e.clientX,
-                        clientY: e.clientY,
-                        button: e.button,
-                        buttons: e.buttons,
-                        ctrlKey: e.ctrlKey,
-                        shiftKey: e.shiftKey,
-                        altKey: e.altKey,
-                        metaKey: e.metaKey,
-                    },
+                    buildMouseRelayPayload(
+                        "VOLUME_MUTE_RELAY",
+                        e,
+                        e.clientX,
+                        e.clientY,
+                        "up",
+                    ),
                     "*",
                 );
 
-                if (getMouseKey(e.button) === "Right Mouse") {
-                    preventContextMenu = true;
-                } else if (getMouseKey(e.button) === "Middle Mouse") {
-                    preventMiddleClick = true;
-                } else if (getMouseKey(e.button) === "Left Mouse") {
-                    preventLeftClick = true;
-                } else if (getMouseKey(e.button) === "Mouse 4") {
-                    preventMouse4Click = true;
-                } else if (getMouseKey(e.button) === "Mouse 5") {
-                    preventMouse5Click = true;
-                }
+                markPreventClickForButton(e.button);
                 return;
             }
         }
@@ -1009,18 +1218,10 @@ export function onMouseDown(e: MouseEvent): void {
             handled = true;
             e.stopPropagation();
             lastActionTime = Date.now();
-
-            if (getMouseKey(e.button) === "Right Mouse") {
-                preventContextMenu = true;
-            } else if (getMouseKey(e.button) === "Middle Mouse") {
-                preventMiddleClick = true;
-            } else if (getMouseKey(e.button) === "Left Mouse") {
-                preventLeftClick = true;
-            } else if (getMouseKey(e.button) === "Mouse 4") {
-                preventMouse4Click = true;
-            } else if (getMouseKey(e.button) === "Mouse 5") {
-                preventMouse5Click = true;
-            }
+            markPreventClickForButton(e.button);
+        } else if (tryRelayMouseDownToChild("VOLUME_MUTE_RELAY", e)) {
+            handled = true;
+            lastActionTime = Date.now();
         }
     }
 
@@ -1043,8 +1244,11 @@ export function onMouseDown(e: MouseEvent): void {
                 return;
             }
 
-            const localVideo = document.getElementsByTagName("video")[0];
-            if (!localVideo) {
+            if (!hasLocalMedia()) {
+                if (tryRelayMouseDownToChild("VOLUME_PAUSE_RELAY", e)) {
+                    return;
+                }
+
                 if (
                     parentDisabledState ||
                     !parentHasVideoState ||
@@ -1058,32 +1262,17 @@ export function onMouseDown(e: MouseEvent): void {
                 e.stopPropagation();
 
                 window.parent.postMessage(
-                    {
-                        type: "VOLUME_PAUSE_RELAY",
-                        messageId: Math.random().toString(36).slice(2, 11),
-                        clientX: e.clientX,
-                        clientY: e.clientY,
-                        button: e.button,
-                        buttons: e.buttons,
-                        ctrlKey: e.ctrlKey,
-                        shiftKey: e.shiftKey,
-                        altKey: e.altKey,
-                        metaKey: e.metaKey,
-                    },
+                    buildMouseRelayPayload(
+                        "VOLUME_PAUSE_RELAY",
+                        e,
+                        e.clientX,
+                        e.clientY,
+                        "up",
+                    ),
                     "*",
                 );
 
-                if (getMouseKey(e.button) === "Right Mouse") {
-                    preventContextMenu = true;
-                } else if (getMouseKey(e.button) === "Middle Mouse") {
-                    preventMiddleClick = true;
-                } else if (getMouseKey(e.button) === "Left Mouse") {
-                    preventLeftClick = true;
-                } else if (getMouseKey(e.button) === "Mouse 4") {
-                    preventMouse4Click = true;
-                } else if (getMouseKey(e.button) === "Mouse 5") {
-                    preventMouse5Click = true;
-                }
+                markPreventClickForButton(e.button);
                 return;
             }
         }
@@ -1097,18 +1286,10 @@ export function onMouseDown(e: MouseEvent): void {
             handled = true;
             e.stopPropagation();
             lastActionTime = Date.now();
-
-            if (getMouseKey(e.button) === "Right Mouse") {
-                preventContextMenu = true;
-            } else if (getMouseKey(e.button) === "Middle Mouse") {
-                preventMiddleClick = true;
-            } else if (getMouseKey(e.button) === "Left Mouse") {
-                preventLeftClick = true;
-            } else if (getMouseKey(e.button) === "Mouse 4") {
-                preventMouse4Click = true;
-            } else if (getMouseKey(e.button) === "Mouse 5") {
-                preventMouse5Click = true;
-            }
+            markPreventClickForButton(e.button);
+        } else if (tryRelayMouseDownToChild("VOLUME_PAUSE_RELAY", e)) {
+            handled = true;
+            lastActionTime = Date.now();
         }
     }
 }
