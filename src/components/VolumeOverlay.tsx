@@ -6,7 +6,7 @@ import {
     OverlayType,
     CustomOverlay as CustomOverlayType,
 } from "../types";
-import { debug } from "../utils";
+import { debug, hasUserInteracted } from "../utils";
 import { NumberOverlay } from "./overlays/NumberOverlay";
 import { BarOverlay } from "./overlays/BarOverlay";
 import { CircleOverlay } from "./overlays/CircleOverlay";
@@ -29,6 +29,10 @@ export interface VolumeOverlayProps {
     displayElement?: HTMLElement;
     containerElement?: HTMLElement;
     isPaid: boolean;
+    /** Whether the user has interacted with the page (clicked, pressed a
+     *  key, etc.) at the time this overlay was rendered. Audio changes are
+     *  blocked by the browser until then, so overlays show a warning. */
+    userActivated: boolean;
 }
 
 export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
@@ -46,6 +50,7 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
     displayElement,
     containerElement,
     isPaid,
+    userActivated,
 }) => {
     const [lastMuteStickyTime, setLastMuteStickyTime] = useState(0);
     const [lastMuteStickyType, setLastMuteStickyType] =
@@ -57,6 +62,26 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
     const [refreshCount, setRefreshCount] = useState(0);
     const volumeDisplay = Math.round(volume);
     const currentIsMuted = isMuted || volumeDisplay === 0;
+
+    // While the interaction warning is up, keep re-checking the user's
+    // activation state so the warning can disappear as soon as the user
+    // interacts with the page. Without this, no new scroll/mute event would
+    // arrive to re-render the overlay (e.g. persistent overlays with
+    // overlayDuration 0 would keep showing a stale warning).
+    useEffect(() => {
+        if (userActivated) return;
+        const pollId = window.setInterval(() => {
+            if (hasUserInteracted()) {
+                window.clearInterval(pollId);
+                setRefreshCount((prev) => prev + 1);
+            }
+        }, 300);
+        return () => window.clearInterval(pollId);
+    }, [userActivated]);
+
+    // Audio changes are blocked until the user interacts with the page, so
+    // overlays surface a warning while activation is still pending.
+    const showWarning = !userActivated && !hasUserInteracted();
 
     useEffect(() => {
         if (type === "unmute" || type === "mute") {
@@ -166,6 +191,7 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
                     lastMuteStickyType={lastMuteStickyType}
                     isPauseSticky={isPauseSticky}
                     lastPauseStickyType={lastPauseStickyType}
+                    showWarning={showWarning}
                 />
             );
         }
@@ -185,6 +211,7 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
                     lastMuteStickyType={lastMuteStickyType}
                     isPauseSticky={isPauseSticky}
                     lastPauseStickyType={lastPauseStickyType}
+                    showWarning={showWarning}
                 />
             );
         }
@@ -204,6 +231,7 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
                     lastMuteStickyType={lastMuteStickyType}
                     isPauseSticky={isPauseSticky}
                     lastPauseStickyType={lastPauseStickyType}
+                    showWarning={showWarning}
                 />
             );
         }
@@ -230,6 +258,7 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
                             lastMuteStickyType={lastMuteStickyType}
                             isPauseSticky={isPauseSticky}
                             lastPauseStickyType={lastPauseStickyType}
+                            showWarning={showWarning}
                         />
                     );
                 }
@@ -264,6 +293,7 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
                 lastMuteStickyType={lastMuteStickyType}
                 isPauseSticky={isPauseSticky}
                 lastPauseStickyType={lastPauseStickyType}
+                showWarning={showWarning}
             />
         );
     };
@@ -293,6 +323,65 @@ export const VolumeOverlay: React.FC<VolumeOverlayProps> = ({
                     font-family: 'Roboto', sans-serif !important;
                     -webkit-font-smoothing: antialiased;
                     -moz-osx-font-smoothing: grayscale;
+                }
+                .volumeScrollInteractionWarning {
+                    position: relative;
+                    /* The overlay root disables pointer events so it never
+                     * interferes with the page; the warning opts back in so
+                     * its hover tooltip works and clicking it counts as the
+                     * page interaction the user is being asked to perform. */
+                    pointer-events: auto;
+                    font-weight: bold !important;
+                    text-align: center;
+                    /* Keep the warning text on a single line. */
+                    white-space: nowrap;
+                    line-height: 1.3;
+                }
+                .volumeScrollInteractionWarningTooltip {
+                    position: absolute;
+                    left: 50%;
+                    transform: translateX(-50%);
+                    /* disableInteractive: display only, so the tooltip never
+                     * blocks clicks on the page underneath it. */
+                    pointer-events: none;
+                }
+                .volumeScrollInteractionWarningTooltipInner {
+                    display: block;
+                    max-width: 300px;
+                    padding: 4px 8px;
+                    border-radius: 4px;
+                    background-color: rgba(97, 97, 97, 0.92);
+                    color: #fff;
+                    font-weight: 500;
+                    line-height: 1.4;
+                    /* The warning stays on one line; the tooltip wraps. */
+                    white-space: normal;
+                    overflow-wrap: break-word;
+                    word-wrap: break-word;
+                    /* Grow's hidden state: opacity 0 + scale(0.75, 0.5625). */
+                    opacity: 0;
+                    transform: scale(0.75, 0.5625);
+                    transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1) 0ms,
+                        transform 133ms cubic-bezier(0.4, 0, 0.2, 1) 0ms;
+                }
+                .volumeScrollInteractionWarning:hover .volumeScrollInteractionWarningTooltipInner {
+                    opacity: 1;
+                    transform: none;
+                    /* MUI Tooltip's enterDelay: 100ms before it appears;
+                     * it hides immediately on hover-out (leaveDelay 0). */
+                    transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1) 100ms,
+                        transform 133ms cubic-bezier(0.4, 0, 0.2, 1) 100ms;
+                }
+                /* While the pointer is over the interaction warning, freeze
+                 * its fade animation so the warning doesn't fade out from
+                 * under the cursor. It resumes (and finishes fading) once
+                 * the hover ends. The warning carries the fade animation
+                 * itself (the overlay roots no longer animate), so the
+                 * overlay content fades away on schedule even while the
+                 * warning is being hovered. !important beats the inline
+                 * animation shorthand. */
+                .volumeScrollInteractionWarning:hover {
+                    animation-play-state: paused !important;
                 }
             `}</style>
             {renderOverlay()}

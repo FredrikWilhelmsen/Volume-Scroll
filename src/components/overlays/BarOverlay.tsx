@@ -1,6 +1,7 @@
 import React from "react";
 import { Settings, OverlayType } from "../../types";
 import { MutedIcon, UnmutedIcon, PlayIcon, PauseIcon } from "./Icons";
+import { InteractionWarning, getInteractionWarningPlacement } from "./InteractionWarning";
 
 export interface BarOverlayProps {
     volume: number;
@@ -15,6 +16,7 @@ export interface BarOverlayProps {
     lastMuteStickyType: OverlayType | null;
     isPauseSticky: boolean;
     lastPauseStickyType: OverlayType | null;
+    showWarning: boolean;
 }
 
 export const BarOverlay: React.FC<BarOverlayProps> = ({
@@ -30,6 +32,7 @@ export const BarOverlay: React.FC<BarOverlayProps> = ({
     lastMuteStickyType,
     isPauseSticky,
     lastPauseStickyType,
+    showWarning,
 }) => {
     const barTop =
         playerRect && parentRect ? playerRect.top - parentRect.top : 0;
@@ -182,9 +185,10 @@ export const BarOverlay: React.FC<BarOverlayProps> = ({
                     visibility: visible !important;
                     z-index: 9999999 !important;
                     pointer-events: none;
-                    opacity: ${settings.overlayDuration === 0 ? 1 : 0};
-                    animation: ${settings.overlayDuration === 0 ? "none" : `volumeScrollFade ${settings.overlayDuration}ms normal forwards`};
-                    
+                    /* No fade animation here: the bar/icons wrappers carry
+                     * it, so the stacked warning keeps its own fade and can
+                     * hold while hovered after the bar has faded. */
+
                     display: flex;
                     flex-direction: ${flexDirection};
                     align-items: ${alignItems};
@@ -200,6 +204,11 @@ export const BarOverlay: React.FC<BarOverlayProps> = ({
                     padding: 16px;
                     box-sizing: border-box;
                     border-radius: ${barBorderRadius};
+                    /* Fade lives on the wrappers rather than the root, so
+                     * the stacked warning keeps its own fade and can hold
+                     * while hovered after the bar has faded. */
+                    opacity: ${settings.overlayDuration === 0 ? 1 : 0};
+                    animation: ${settings.overlayDuration === 0 ? "none" : `volumeScrollFade ${settings.overlayDuration}ms normal forwards`};
                 }
                 .volumeScrollBarIconsWrapper {
                     background-color: ${settings.useOverlayBackground ? `rgba(30, 30, 30, ${settings.overlayBackgroundOpacity / 100})` : "transparent"};
@@ -209,6 +218,8 @@ export const BarOverlay: React.FC<BarOverlayProps> = ({
                     padding-right: ${iconsPaddingRight};
                     box-sizing: border-box;
                     border-radius: ${iconsBorderRadius};
+                    opacity: ${settings.overlayDuration === 0 ? 1 : 0};
+                    animation: ${settings.overlayDuration === 0 ? "none" : `volumeScrollFade ${settings.overlayDuration}ms normal forwards`};
                 }
                 .volumeScrollBarIcons {
                     display: flex;
@@ -273,6 +284,21 @@ export const BarOverlay: React.FC<BarOverlayProps> = ({
                           }),
                 }}
             >
+                {/* Horizontal bars stack the warning within the overlay:
+                    first DOM child renders above the bar on the top side and
+                    below the bar on the bottom side (column-reverse). The
+                    margin keeps a slight gap between the warning and the
+                    bar; it can't be a root-level gap because the bar and
+                    icons wrappers are designed to butt seamlessly. */}
+                {showWarning && isHorizontal && (
+                    <InteractionWarning
+                        settings={settings}
+                        placement={getInteractionWarningPlacement(settings)}
+                        style={{
+                            margin: isBottomSide ? "8px 0 0 0" : "0 0 8px 0",
+                        }}
+                    />
+                )}
                 <div className="volumeScrollBarBackgroundWrapper">
                     <div className="volumeScrollBarContainer">
                         <div className="volumeScrollBarFillContainer">
@@ -324,6 +350,29 @@ export const BarOverlay: React.FC<BarOverlayProps> = ({
                     </div>
                 )}
             </div>
+            {/* Vertical bars run along the video edge, so the warning is
+                positioned absolutely just above the bar instead of stacking
+                within it. Keyed on animationKey (prefixed so it can't
+                collide with the sibling overlay's key — duplicate sibling
+                keys make React orphan the old overlay fiber instead of
+                unmounting it) so the fade animation restarts with each
+                overlay event. */}
+            {showWarning && !isHorizontal && (
+                <InteractionWarning
+                    key={`interactionWarning-${animationKey}`}
+                    settings={settings}
+                    placement={getInteractionWarningPlacement(settings)}
+                    style={{
+                        position: "absolute",
+                        ...(isRightSide
+                            ? { right: `${barRight + 20}px` }
+                            : { left: `${barLeft + 20}px` }),
+                        top: `${barTop + barHeight * 0.1 - 12}px`,
+                        transform: "translateY(-100%)",
+                        zIndex: 9999999,
+                    }}
+                />
+            )}
         </React.Fragment>
     );
 };

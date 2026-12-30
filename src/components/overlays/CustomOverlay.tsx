@@ -5,6 +5,10 @@ import {
     CustomOverlay as CustomOverlayType,
 } from "../../types";
 import { MutedIcon, UnmutedIcon, PlayIcon, PauseIcon } from "./Icons";
+import {
+    InteractionWarning,
+    getInteractionWarningPlacement,
+} from "./InteractionWarning";
 
 export interface CustomOverlayProps {
     volume: number;
@@ -20,6 +24,7 @@ export interface CustomOverlayProps {
     lastMuteStickyType: OverlayType | null;
     isPauseSticky: boolean;
     lastPauseStickyType: OverlayType | null;
+    showWarning: boolean;
 }
 
 export const CustomOverlay: React.FC<CustomOverlayProps> = ({
@@ -36,7 +41,10 @@ export const CustomOverlay: React.FC<CustomOverlayProps> = ({
     lastMuteStickyType,
     isPauseSticky,
     lastPauseStickyType,
+    showWarning,
 }) => {
+    const warningPlacement = getInteractionWarningPlacement(settings);
+
     const selectedOverlay = customOverlays?.[settings.customOverlay];
 
     if (
@@ -131,6 +139,18 @@ export const CustomOverlay: React.FC<CustomOverlayProps> = ({
             ? ` rotate(${-angle}deg)`
             : ` rotate(${angle}deg)`
         : "";
+
+    // Align the overlay's content to the edge it is anchored to: left side
+    // of the player → left-aligned, right side → right-aligned. While the
+    // warning is stacked the comparison uses overlayXPos (horizontal
+    // alignment); otherwise it uses overlayYPos (vertical alignment in row
+    // mode). Mouse-following overlays stay centered.
+    const alignItem =
+        settings.overlayPosition === "mouse"
+            ? "center"
+            : (showWarning ? settings.overlayXPos : settings.overlayYPos) <= 50
+              ? "flex-start"
+              : "flex-end";
 
     // Base width relative to player width and customOverlayScale
     const playerWidth = playerRect?.width || window.innerWidth;
@@ -264,21 +284,14 @@ export const CustomOverlay: React.FC<CustomOverlayProps> = ({
                     visibility: visible !important;
                     z-index: 9999999 !important;
                     pointer-events: none;
-                    opacity: ${settings.overlayDuration === 0 ? 1 : 0};
-                    animation: ${
-                        settings.overlayDuration === 0
-                            ? "none"
-                            : `volumeScrollFade ${settings.overlayDuration}ms normal forwards`
-                    };
+                    /* No fade animation here: the content div carries it,
+                     * so the stacked warning keeps its own fade and can
+                     * hold while hovered after the content has faded. */
                     display: flex !important;
-                    flex-direction: row !important;
-                    align-items: ${
-                        settings.overlayPosition === "mouse"
-                            ? "center"
-                            : settings.overlayYPos <= 50
-                              ? "flex-start"
-                              : "flex-end"
-                    } !important;
+                    /* Stack the interaction warning above/below the custom
+                     * overlay when it is shown. */
+                    flex-direction: ${showWarning ? "column" : "row"} !important;
+                    align-items: ${alignItem} !important;
                     line-height: 1 !important;
                     gap: 0.25em !important;
                     transform: ${
@@ -298,7 +311,42 @@ export const CustomOverlay: React.FC<CustomOverlayProps> = ({
                     top: `${y}px`,
                 }}
             >
-                {renderContent()}
+                {showWarning && warningPlacement === "above" && (
+                    <InteractionWarning
+                        settings={settings}
+                        placement={warningPlacement}
+                    />
+                )}
+                <div
+                    className="volumeScrollCustomOverlayContent"
+                    style={{
+                        display: "flex",
+                        flexDirection: "row",
+                        alignItems:
+                            settings.overlayPosition === "mouse"
+                                ? "center"
+                                : settings.overlayYPos <= 50
+                                  ? "flex-start"
+                                  : "flex-end",
+                        gap: "0.25em",
+                        // Fade on the overlay's schedule; the root itself no
+                        // longer animates, so the stacked warning keeps its
+                        // own fade and can hold while hovered.
+                        opacity: settings.overlayDuration === 0 ? 1 : 0,
+                        animation:
+                            settings.overlayDuration === 0
+                                ? "none"
+                                : `volumeScrollFade ${settings.overlayDuration}ms normal forwards`,
+                    }}
+                >
+                    {renderContent()}
+                </div>
+                {showWarning && warningPlacement === "below" && (
+                    <InteractionWarning
+                        settings={settings}
+                        placement={warningPlacement}
+                    />
+                )}
             </div>
         </React.Fragment>
     );

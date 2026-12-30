@@ -25,7 +25,7 @@ import {
     CustomRule,
     CustomOverlay,
 } from "../types";
-import { isHotkeyPressed, debug, getFullscreenElement } from "../utils";
+import { isHotkeyPressed, debug, getFullscreenElement, hasUserInteracted } from "../utils";
 
 import { createRoot, Root } from "react-dom/client";
 import { VolumeOverlay } from "../components/VolumeOverlay";
@@ -156,18 +156,14 @@ export class DefaultHandler {
         return this.domains.includes(domain.toLowerCase());
     }
 
-    protected isUserActivated(): boolean {
-        return navigator.userActivation?.hasBeenActive === true;
-    }
-
     protected canRunAudioContext(): boolean {
         return (
-            this.isUserActivated() || this.audioCtx?.state === "running"
+            hasUserInteracted() || this.audioCtx?.state === "running"
         );
     }
 
     protected initAudioContext(allowWithoutActivation = false): void {
-        if (!allowWithoutActivation && !this.isUserActivated()) return;
+        if (!allowWithoutActivation && !hasUserInteracted()) return;
         if (!this.audioCtx) {
             this.audioCtx = new (
                 window.AudioContext || (window as any).webkitAudioContext
@@ -326,7 +322,7 @@ export class DefaultHandler {
         video: HTMLVideoElement,
         allowWithoutActivation = false,
     ): GainNode | null {
-        if (!allowWithoutActivation && !this.isUserActivated()) {
+        if (!allowWithoutActivation && !hasUserInteracted()) {
             debug(
                 "User has not interacted yet, skipping AudioContext/GainNode creation",
             );
@@ -696,6 +692,7 @@ export class DefaultHandler {
                 displayElement={display}
                 containerElement={container}
                 isPaid={this.isPaid}
+                userActivated={hasUserInteracted()}
             />,
         );
     }
