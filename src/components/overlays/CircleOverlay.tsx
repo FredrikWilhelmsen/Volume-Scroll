@@ -1,6 +1,10 @@
 import React from "react";
 import { Settings, OverlayType } from "../../types";
 import { MutedIcon, UnmutedIcon, PlayIcon, PauseIcon } from "./Icons";
+import {
+    InteractionWarning,
+    getInteractionWarningPlacement,
+} from "./InteractionWarning";
 
 export interface CircleOverlayProps {
     volume: number;
@@ -15,6 +19,7 @@ export interface CircleOverlayProps {
     lastMuteStickyType: OverlayType | null;
     isPauseSticky: boolean;
     lastPauseStickyType: OverlayType | null;
+    showWarning: boolean;
 }
 
 export const CircleOverlay: React.FC<CircleOverlayProps> = ({
@@ -30,7 +35,10 @@ export const CircleOverlay: React.FC<CircleOverlayProps> = ({
     lastMuteStickyType,
     isPauseSticky,
     lastPauseStickyType,
+    showWarning,
 }) => {
+    const warningPlacement = getInteractionWarningPlacement(settings);
+
     // Sizing calculations for the progress circle
     const size = Math.max(60, settings.fontSize * 2.8);
     const strokeWidth = size * 0.08;
@@ -43,6 +51,23 @@ export const CircleOverlay: React.FC<CircleOverlayProps> = ({
         ? Math.max(8, settings.fontSize * 0.4)
         : 0;
     const containerSize = size + padding * 2;
+
+    // The circle stays centered on its anchor point; instead of centering
+    // the warning over it, line the warning's near edge up with the
+    // circle's near edge so it doesn't stick out past the player on the
+    // side the circle sits on. Mouse-following circles keep the warning
+    // centered. The shift is (stackWidth - circleWidth) / 2, written as a
+    // percentage of the warning's own width (100% in translateX refers to
+    // the element's own border box) so no text measuring is needed.
+    const warningAlignStyle =
+        settings.overlayPosition === "mouse"
+            ? undefined
+            : {
+                  transform:
+                      settings.overlayXPos <= 50
+                          ? `translateX(calc((100% - ${containerSize}px) / 2))`
+                          : `translateX(calc((100% - ${containerSize}px) * -0.5))`,
+              };
 
     // Coordinate calculation (matching NumberOverlay)
     let x = 0;
@@ -142,12 +167,16 @@ export const CircleOverlay: React.FC<CircleOverlayProps> = ({
                     visibility: visible !important;
                     z-index: 9999999 !important;
                     pointer-events: none;
-                    opacity: ${settings.overlayDuration === 0 ? 1 : 0};
-                    animation: ${settings.overlayDuration === 0 ? "none" : `volumeScrollFade ${settings.overlayDuration}ms normal forwards`};
-                    
+                    /* No fade animation here: the circle container carries
+                     * it, so the stacked warning keeps its own fade and can
+                     * hold while hovered after the content has faded. */
+
                     display: flex !important;
                     align-items: center !important;
                     justify-content: center !important;
+                    /* Stack the interaction warning above/below the circle
+                     * when it is shown. */
+                    flex-direction: ${showWarning ? "column" : "row"} !important;
 
                     /* Centered translate for symmetrical alignment */
                     transform: translate(-50%, -50%)${rotation} !important;
@@ -184,6 +213,13 @@ export const CircleOverlay: React.FC<CircleOverlayProps> = ({
                     top: `${y}px`,
                 }}
             >
+                {showWarning && warningPlacement === "above" && (
+                    <InteractionWarning
+                        settings={settings}
+                        placement={warningPlacement}
+                        style={warningAlignStyle}
+                    />
+                )}
                 <div
                     className="volumeScrollCircleContainer"
                     style={{
@@ -192,6 +228,14 @@ export const CircleOverlay: React.FC<CircleOverlayProps> = ({
                         backgroundColor: backgroundColor,
                         borderRadius: "50%",
                         padding: `${padding}px`,
+                        // Fade on the overlay's schedule; the root itself no
+                        // longer animates, so the stacked warning keeps its
+                        // own fade and can hold while hovered.
+                        opacity: settings.overlayDuration === 0 ? 1 : 0,
+                        animation:
+                            settings.overlayDuration === 0
+                                ? "none"
+                                : `volumeScrollFade ${settings.overlayDuration}ms normal forwards`,
                     }}
                 >
                     <svg
@@ -286,6 +330,13 @@ export const CircleOverlay: React.FC<CircleOverlayProps> = ({
                         )}
                     </div>
                 </div>
+                {showWarning && warningPlacement === "below" && (
+                    <InteractionWarning
+                        settings={settings}
+                        placement={warningPlacement}
+                        style={warningAlignStyle}
+                    />
+                )}
             </div>
         </React.Fragment>
     );

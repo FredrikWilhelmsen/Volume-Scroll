@@ -9,6 +9,27 @@ export let manualMouse5Pressed = false;
 export const setManualMouse4Pressed = (val: boolean) => manualMouse4Pressed = val;
 export const setManualMouse5Pressed = (val: boolean) => manualMouse5Pressed = val;
 
+// Fallback user-interaction tracking for browsers without the UserActivation
+// API (e.g. Firefox < 120). The controller marks interaction whenever it
+// observes an input event, so hasUserInteracted() stays accurate even when
+// navigator.userActivation is unavailable.
+let fallbackUserInteracted = false;
+
+export const markUserInteraction = (): void => {
+    fallbackUserInteracted = true;
+};
+
+/**
+ * Returns whether the user has interacted with the page (clicked, pressed a
+ * key, touched the screen, etc.). Prefers the browser's UserActivation API
+ * and falls back to manually tracked input events when it is unavailable.
+ */
+export const hasUserInteracted = (): boolean => {
+    return navigator.userActivation
+        ? navigator.userActivation.hasBeenActive === true
+        : fallbackUserInteracted;
+};
+
 // Updates the settings used by the utility functions (e.g. for debug logging)
 export const setUtilSettings = (settings: Settings) => {
     utilSettings = settings;

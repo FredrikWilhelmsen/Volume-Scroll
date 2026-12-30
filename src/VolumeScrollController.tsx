@@ -29,6 +29,7 @@ import {
     setManualMouse5Pressed,
     isFullscreen,
     getFullscreenElement,
+    markUserInteraction,
 } from "./utils";
 
 import {
@@ -214,6 +215,13 @@ const tryRelayMouseDownToChild = (
 
 const extpay = ExtPay("volume-scroll");
 
+export function onUserInteraction(): void {
+    // Track that the user has interacted with the page. This is only used as
+    // a fallback for browsers without navigator.userActivation (e.g. Firefox
+    // < 120); the API itself is authoritative when available.
+    markUserInteraction();
+}
+
 export function bindListeners(): void {
     if (listenersBound) return;
     debug("Binding event listeners...");
@@ -241,6 +249,11 @@ export function bindListeners(): void {
     window.addEventListener("contextmenu", onContextMenu, { capture: true });
     window.addEventListener("auxclick", onAuxClick, { capture: true });
     window.addEventListener("click", onClick, { capture: true });
+    window.addEventListener("keydown", onUserInteraction, { capture: true });
+    window.addEventListener("touchstart", onUserInteraction, {
+        capture: true,
+        passive: true,
+    });
     document.addEventListener("fullscreenchange", broadcastStatusToIframes);
     document.addEventListener(
         "webkitfullscreenchange",
@@ -261,6 +274,10 @@ export function unbindListeners(): void {
     window.removeEventListener("contextmenu", onContextMenu, { capture: true });
     window.removeEventListener("auxclick", onAuxClick, { capture: true });
     window.removeEventListener("click", onClick, { capture: true });
+    window.removeEventListener("keydown", onUserInteraction, { capture: true });
+    window.removeEventListener("touchstart", onUserInteraction, {
+        capture: true,
+    });
     document.removeEventListener("fullscreenchange", broadcastStatusToIframes);
     document.removeEventListener(
         "webkitfullscreenchange",
@@ -1079,6 +1096,10 @@ export function onScroll(e: WheelEvent): void {
 }
 
 export function onMouseDown(e: MouseEvent): void {
+    // Any mouse press counts as user interaction (fallback tracking for
+    // browsers without navigator.userActivation).
+    markUserInteraction();
+
     // If the event target is an iframe, let the iframe's extension handle it (or relay it)
     if (e.target instanceof HTMLIFrameElement) {
         debug("MouseDown target is an iframe, ignoring in this frame");
